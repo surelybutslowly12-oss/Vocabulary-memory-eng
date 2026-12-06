@@ -721,6 +721,31 @@
       transform: translateX(-50%) translateY(0);
     }
 
+
+    .backup-bar {
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+      gap: 10px;
+      padding: 12px 14px;
+      margin-bottom: 16px;
+      background-color: var(--surface);
+      border: 1px solid var(--border);
+      border-radius: var(--radius);
+      flex-wrap: wrap;
+    }
+
+    .backup-info {
+      font-size: 12px;
+      color: var(--muted);
+    }
+
+    .backup-actions {
+      display: flex;
+      align-items: center;
+      gap: 6px;
+    }
+
     .print-meta {
       display: none;
     }
@@ -843,6 +868,14 @@
           <input id="archiveSearchInput" type="text" placeholder="搜尋所有日期的單字..." />
         </div>
         <button id="goTodayBtn" class="pill-toggle">回到今天</button>
+      </div>
+      <div class="backup-bar">
+        <span class="backup-info">跨瀏覽器同步：匯出或匯入 JSON 備份</span>
+        <div class="backup-actions">
+          <button id="exportBackupBtn" class="mini-action" type="button">匯出備份</button>
+          <button id="importBackupBtn" class="mini-action" type="button">匯入備份</button>
+          <input id="importFileInput" type="file" accept=".json,application/json" style="display: none;" />
+        </div>
       </div>
       <div id="archiveList" class="archive-list"></div>
     </main>
@@ -1079,6 +1112,9 @@
       const vocabList = document.getElementById('vocabList');
       const archiveSearchInput = document.getElementById('archiveSearchInput');
       const goTodayBtn = document.getElementById('goTodayBtn');
+      const exportBackupBtn = document.getElementById('exportBackupBtn');
+      const importBackupBtn = document.getElementById('importBackupBtn');
+      const importFileInput = document.getElementById('importFileInput');
       const archiveList = document.getElementById('archiveList');
       const barStat = document.getElementById('barStat');
       const copyDayBtn = document.getElementById('copyDayBtn');
@@ -1147,20 +1183,95 @@
         document.body.removeChild(ta);
       }
 
-      function speakWord(word) {
+      const audioCache = {};
+      let currentAudio = null;
+      let cachedVoices = [];
+
+      if ('speechSynthesis' in window) {
+        const loadVoices = () => {
+          try {
+            cachedVoices = window.speechSynthesis.getVoices() || [];
+          } catch (e) {}
+        };
+        loadVoices();
+        if (typeof window.speechSynthesis.addEventListener === 'function') {
+          window.speechSynthesis.addEventListener('voiceschanged', loadVoices);
+        }
+      }
+
+      function speakWithSynthesis(word) {
         if (!('speechSynthesis' in window)) {
-          showToast('此瀏覽器不支援語音朗讀');
+          showToast('無法播放發音，請確認裝置音量');
           return;
         }
         try {
-          window.speechSynthesis.cancel();
-          const utter = new SpeechSynthesisUtterance(word);
-          utter.lang = 'en-US';
-          utter.rate = 0.92;
-          window.speechSynthesis.speak(utter);
+          const synth = window.speechSynthesis;
+          const doSpeak = () => {
+            const utter = new SpeechSynthesisUtterance(word);
+            utter.lang = 'en-US';
+            utter.rate = 0.92;
+            const enVoice =
+              cachedVoices.find((v) => v.lang && v.lang.toLowerCase().startsWith('en-us')) ||
+              cachedVoices.find((v) => v.lang && v.lang.toLowerCase().startsWith('en'));
+            if (enVoice) utter.voice = enVoice;
+            utter.onerror = () => showToast('無法播放發音，請確認瀏覽器音效權限');
+            synth.speak(utter);
+          };
+          if (synth.speaking || synth.pending) {
+            synth.cancel();
+            setTimeout(doSpeak, 60);
+          } else {
+            doSpeak();
+          }
         } catch (e) {
           showToast('無法播放語音');
         }
+      }
+
+      async function speakWord(word) {
+        const clean = String(word || '').trim();
+        if (!clean) return;
+
+        if (currentAudio) {
+          try {
+            currentAudio.pause();
+            currentAudio.currentTime = 0;
+          } catch (e) {}
+        }
+
+        const key = clean.toLowerCase();
+        if (audioCache[key] === null) {
+          speakWithSynthesis(clean);
+          return;
+        }
+
+        try {
+          let audioUrl = audioCache[key];
+          if (!audioUrl) {
+            const res = await fetch(`https://api.dictionaryapi.dev/api/v2/entries/en/${encodeURIComponent(key)}`);
+            if (res.ok) {
+              const data = await res.json();
+              const phonetics = (data && data[0] && data[0].phonetics) || [];
+              const withAudio =
+                phonetics.find((p) => p.audio && p.audio.includes('-us.mp3')) ||
+                phonetics.find((p) => p.audio && p.audio.length > 0);
+              if (withAudio && withAudio.audio) {
+                audioUrl = withAudio.audio.startsWith('//') ? 'https:' + withAudio.audio : withAudio.audio;
+              }
+            }
+            audioCache[key] = audioUrl || null;
+          }
+
+          if (audioUrl) {
+            currentAudio = new Audio(audioUrl);
+            await currentAudio.play();
+            return;
+          }
+        } catch (e) {
+          // Fall back to Web Speech API
+        }
+
+        speakWithSynthesis(clean);
       }
 
       function makeItem(word, pos, meaning, example) {
@@ -1539,6 +1650,81 @@
         state.currentDate = getTodayStr();
         state.view = 'day';
         render();
+      });
+
+      exportBackupBtn.addEventListener('click', () => {
+        const dates = Object.keys(state.store).filter((d) => (state.store[d] || []).length > 0);
+        if (dates.length === 0) {
+          showToast('目前沒有可匯出的資料');
+          return;
+        }
+        const payload = {
+          version: 1,
+          exportedAt: new Date().toISOString(),
+          data: state.store
+        };
+        const blob = new Blob([JSON.stringify(payload, null, 2)], { type: 'application/json' });
+        const url = URL.createObjectURL(blob);
+        const a = document.createElement('a');
+        a.href = url;
+        a.download = `vocab-backup-${getTodayStr()}.json`;
+        document.body.appendChild(a);
+        a.click();
+        document.body.removeChild(a);
+        URL.revokeObjectURL(url);
+        showToast('已匯出 JSON 備份檔');
+      });
+
+      importBackupBtn.addEventListener('click', () => {
+        importFileInput.click();
+      });
+
+      importFileInput.addEventListener('change', (e) => {
+        const file = e.target.files && e.target.files[0];
+        if (!file) return;
+        const reader = new FileReader();
+        reader.onload = () => {
+          try {
+            const raw = JSON.parse(String(reader.result || '{}'));
+            const incoming = raw && raw.data && typeof raw.data === 'object' ? raw.data : raw;
+            if (!incoming || typeof incoming !== 'object' || Array.isArray(incoming)) {
+              showToast('備份檔案格式不正確');
+              return;
+            }
+            let addedCount = 0;
+            let dateCount = 0;
+            for (const [dateKey, list] of Object.entries(incoming)) {
+              if (!/^\d{4}-\d{2}-\d{2}$/.test(dateKey) || !Array.isArray(list)) continue;
+              if (!state.store[dateKey]) state.store[dateKey] = [];
+              const existingWords = new Set(state.store[dateKey].map((w) => String(w.word || '').toLowerCase()));
+              let addedInDate = 0;
+              for (const item of list) {
+                if (!item || !item.word) continue;
+                const key = String(item.word).trim().toLowerCase();
+                if (!key || existingWords.has(key)) continue;
+                existingWords.add(key);
+                state.store[dateKey].push(
+                  makeItem(item.word, item.pos || '', item.meaning || '', item.example || '')
+                );
+                addedCount++;
+                addedInDate++;
+              }
+              if (addedInDate > 0) dateCount++;
+            }
+            saveStore(state.store);
+            render();
+            if (addedCount > 0) {
+              showToast(`已匯入 ${dateCount} 天、共 ${addedCount} 個新單字`);
+            } else {
+              showToast('備份資料皆已存在，無新增單字');
+            }
+          } catch (err) {
+            showToast('無法讀取備份檔，請確認為有效 JSON');
+          } finally {
+            importFileInput.value = '';
+          }
+        };
+        reader.readAsText(file, 'utf-8');
       });
 
       hideMeaningBtn.addEventListener('click', () => {
