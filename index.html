@@ -499,6 +499,17 @@
       text-underline-offset: 6px;
     }
     .practice-word.done-flash .ch { color: var(--accent); }
+    .practice-word.sentence {
+      font-size: clamp(21px, 5.6vw, 28px);
+      font-weight: 650;
+      line-height: 1.45;
+      text-align: center;
+    }
+    .practice-input.sentence {
+      max-width: 560px;
+      font-size: 18px;
+      line-height: 1.5;
+    }
     .practice-speak {
       flex-shrink: 0;
       width: 36px;
@@ -1113,7 +1124,10 @@
     <!-- Typing Practice View -->
     <main id="practiceView" style="display: none;">
       <div class="practice-controls">
-        <span class="controls-label">範圍</span>
+        <span class="controls-label">練習</span>
+        <button id="practiceModeWordBtn" class="pill-toggle active" type="button">單字</button>
+        <button id="practiceModeSentenceBtn" class="pill-toggle" type="button">句子</button>
+        <span class="controls-label" style="margin-left: 8px;">範圍</span>
         <button id="practiceScopeAllBtn" class="pill-toggle active" type="button">全部單字</button>
         <button id="practiceScopeDayBtn" class="pill-toggle" type="button">這一天</button>
         <span class="controls-spacer"></span>
@@ -1475,6 +1489,8 @@
 
       // Typing Practice refs
       const practiceView = document.getElementById('practiceView');
+      const practiceModeWordBtn = document.getElementById('practiceModeWordBtn');
+      const practiceModeSentenceBtn = document.getElementById('practiceModeSentenceBtn');
       const practiceScopeAllBtn = document.getElementById('practiceScopeAllBtn');
       const practiceScopeDayBtn = document.getElementById('practiceScopeDayBtn');
       const practiceOrderBtn = document.getElementById('practiceOrderBtn');
@@ -2909,6 +2925,7 @@
       // ---- Typing Practice: see a word, type it 3 times, next word ----
       const PRACTICE_REPS = 3;
       const practice = {
+        mode: 'word', // 'word' | 'sentence'
         scope: 'all', // 'all' | 'day'
         order: 'shuffle', // 'shuffle' | 'list'
         queue: [],
@@ -2965,6 +2982,9 @@
             });
         }
         items = items.filter((item) => String(item.word || '').trim());
+        if (practice.mode === 'sentence') {
+          items = items.filter((item) => String(item.example || '').trim());
+        }
         if (practice.order === 'shuffle') {
           for (let i = items.length - 1; i > 0; i--) {
             const j = Math.floor(Math.random() * (i + 1));
@@ -2976,12 +2996,26 @@
         return items;
       }
 
-      function normalizeTyped(str) {
+      // Show/type-friendly form: … becomes ... so it can be typed on a
+      // normal keyboard, curly quotes and dashes become straight ones.
+      function practiceDisplayText(str) {
         return String(str || '')
+          .replace(/…/g, '...')
           .replace(/[‘’]/g, "'")
+          .replace(/[“”]/g, '"')
+          .replace(/[—–]/g, '-')
           .replace(/\s+/g, ' ')
-          .trim()
-          .toLowerCase();
+          .trim();
+      }
+
+      function practiceTarget(item) {
+        return practiceDisplayText(
+          practice.mode === 'sentence' ? item.example : item.word
+        );
+      }
+
+      function normalizeTyped(str) {
+        return practiceDisplayText(str).toLowerCase();
       }
 
       function currentPracticeItem() {
@@ -2994,6 +3028,8 @@
         practice.reps = 0;
         practice.locked = false;
         practice.wasWrong = false;
+        practiceModeWordBtn.classList.toggle('active', practice.mode === 'word');
+        practiceModeSentenceBtn.classList.toggle('active', practice.mode === 'sentence');
         practiceScopeAllBtn.classList.toggle('active', practice.scope === 'all');
         practiceScopeDayBtn.classList.toggle('active', practice.scope === 'day');
         practiceScopeDayBtn.textContent = '這一天';
@@ -3004,6 +3040,16 @@
         practiceCard.style.display = hasWords ? 'block' : 'none';
         practiceDoneCard.style.display = 'none';
         practiceEmpty.style.display = hasWords ? 'none' : 'flex';
+        if (!hasWords) {
+          practiceEmpty.querySelector('.empty-title').textContent =
+            practice.mode === 'sentence'
+              ? '還沒有例句可以練'
+              : '還沒有單字可以練';
+          practiceEmpty.querySelector('.empty-desc').textContent =
+            practice.mode === 'sentence'
+              ? '這個範圍的單字還沒有例句，換個範圍或先補例句。'
+              : '先輸入一些單字，再回來打字練習。';
+        }
         if (hasWords) {
           showPracticeWord();
         } else {
@@ -3020,10 +3066,12 @@
         practice.reps = 0;
         practice.locked = false;
         practice.wasWrong = false;
+        const isSentence = practice.mode === 'sentence';
         practiceProgress.textContent =
-          `第 ${practice.index + 1} / ${practice.queue.length} 字`;
+          `第 ${practice.index + 1} / ${practice.queue.length} ${isSentence ? '句' : '字'}`;
         practiceWord.classList.remove('done-flash');
-        practiceWord.innerHTML = String(item.word)
+        practiceWord.classList.toggle('sentence', isSentence);
+        practiceWord.innerHTML = practiceTarget(item)
           .split('')
           .map((ch) => `<span class="ch">${escapeHtml(ch === ' ' ? ' ' : ch)}</span>`)
           .join('');
@@ -3031,11 +3079,20 @@
         practicePos.textContent = item.pos || '';
         const doneCount = practiceCount(item.word);
         practiceMeaning.textContent =
-          (item.meaning || '') + (doneCount > 0 ? `　·　已練 ${doneCount} 輪` : '');
-        practiceExample.style.display = item.example ? 'block' : 'none';
+          (isSentence ? `${item.word}　` : '') +
+          (item.meaning || '') +
+          (doneCount > 0 ? `　·　已練 ${doneCount} 輪` : '');
+        practiceExample.style.display =
+          !isSentence && item.example ? 'block' : 'none';
         practiceExample.textContent = item.example || '';
+        practiceInput.classList.toggle('sentence', isSentence);
+        practiceInput.placeholder = isSentence
+          ? '把上面的句子打一次'
+          : '把上面的字打一次';
+        practiceSkipBtn.textContent = isSentence ? '跳過這句' : '跳過這字';
         practiceInput.value = '';
-        practiceInput.className = 'practice-input';
+        practiceInput.className =
+          'practice-input' + (practice.mode === 'sentence' ? ' sentence' : '');
         practiceHint.textContent = '打對會自動算一次，不用按 Enter';
         updatePracticeDots();
         updatePracticeSession();
@@ -3055,7 +3112,7 @@
       function updatePracticeSession() {
         practiceSession.textContent =
           practice.sessionWords > 0 || practice.sessionReps > 0
-            ? `這次已完成 ${practice.sessionWords} 字 · 打對 ${practice.sessionReps} 次` +
+            ? `這次已完成 ${practice.sessionWords} ${practice.mode === 'sentence' ? '句' : '字'} · 打對 ${practice.sessionReps} 次` +
               (practice.sessionMistakes > 0 ? ` · 打錯 ${practice.sessionMistakes} 次` : '')
             : '';
       }
@@ -3064,8 +3121,13 @@
       function paintPracticeLetters() {
         const item = currentPracticeItem();
         if (!item) return;
-        const target = normalizeTyped(item.word);
-        const typed = practiceInput.value.replace(/[‘’]/g, "'").toLowerCase();
+        const target = normalizeTyped(practiceTarget(item));
+        const typed = practiceInput.value
+          .replace(/…/g, '...')
+          .replace(/[‘’]/g, "'")
+          .replace(/[“”]/g, '"')
+          .replace(/[—–]/g, '-')
+          .toLowerCase();
         const spans = practiceWord.querySelectorAll('.ch');
         let wrong = false;
         spans.forEach((span, i) => {
@@ -3117,7 +3179,8 @@
           practiceHint.textContent = `好，再打 ${PRACTICE_REPS - practice.reps} 次`;
           setTimeout(() => {
             practiceInput.value = '';
-            practiceInput.className = 'practice-input';
+            practiceInput.className =
+          'practice-input' + (practice.mode === 'sentence' ? ' sentence' : '');
             practice.wasWrong = false;
             paintPracticeLetters();
             practice.locked = false;
@@ -3132,8 +3195,8 @@
         practiceDoneCard.style.display = 'block';
         const total = practice.queue.length;
         practiceDoneDesc.innerHTML =
-          `${total} 個字，每個都打了 ${PRACTICE_REPS} 次。<br>` +
-          `這次共完成 ${practice.sessionWords} 字、打對 ${practice.sessionReps} 次` +
+          `${total} ${practice.mode === 'sentence' ? '個句子' : '個字'}，每個都打了 ${PRACTICE_REPS} 次。<br>` +
+          `這次共完成 ${practice.sessionWords} ${practice.mode === 'sentence' ? '句' : '字'}、打對 ${practice.sessionReps} 次` +
           (practice.sessionMistakes > 0 ? `、打錯 ${practice.sessionMistakes} 次` : '') +
           '。<br>再來一輪會重新洗牌，沒練熟的字會先出現。';
         updatePracticeSession();
@@ -3156,6 +3219,14 @@
       practiceEmptyExitBtn.addEventListener('click', exitPractice);
       practiceAgainBtn.addEventListener('click', startPracticeRound);
 
+      practiceModeWordBtn.addEventListener('click', () => {
+        practice.mode = 'word';
+        startPracticeRound();
+      });
+      practiceModeSentenceBtn.addEventListener('click', () => {
+        practice.mode = 'sentence';
+        startPracticeRound();
+      });
       practiceScopeAllBtn.addEventListener('click', () => {
         practice.scope = 'all';
         startPracticeRound();
@@ -3177,7 +3248,7 @@
 
       practiceSpeakBtn.addEventListener('click', () => {
         const item = currentPracticeItem();
-        if (item) speakWord(item.word);
+        if (item) speakWord(practiceTarget(item));
         practiceInput.focus({ preventScroll: true });
       });
 
@@ -3186,7 +3257,7 @@
         const item = currentPracticeItem();
         if (!item) return;
         paintPracticeLetters();
-        if (normalizeTyped(practiceInput.value) === normalizeTyped(item.word)) {
+        if (normalizeTyped(practiceInput.value) === normalizeTyped(practiceTarget(item))) {
           completePracticeRep();
         }
       });
@@ -3196,7 +3267,7 @@
           e.preventDefault();
           const item = currentPracticeItem();
           if (!item || practice.locked) return;
-          if (normalizeTyped(practiceInput.value) === normalizeTyped(item.word)) {
+          if (normalizeTyped(practiceInput.value) === normalizeTyped(practiceTarget(item))) {
             completePracticeRep();
           } else if (practiceInput.value.trim()) {
             practiceInput.classList.remove('shake');
