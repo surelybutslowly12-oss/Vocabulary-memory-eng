@@ -2561,6 +2561,46 @@
           }
         }
 
+        // Seed words duplicated across dates: a device first opened later
+        // creates the same 5 sample words under that day's date. When the
+        // original seed copy exists, drop later exact copies of the sample
+        // text (a re-added word with the user's own meaning/example stays).
+        const seedText = {
+          serendipity: '意外發現美好事物的運氣|Finding this quiet cafe was pure serendipity.',
+          resilient: '有韌性的、能迅速恢復的|She remained resilient despite the tight deadline.',
+          ephemeral: '短暫的、轉瞬即逝的|',
+          articulate: '清楚地表達|He articulated his design concept clearly.',
+          streamline: '精簡、使流程更有效率|'
+        };
+        const seedGroups = new Map();
+        for (const [id, winner] of winners.entries()) {
+          const key = wordKey(winner.item.word);
+          if (!(key in seedText)) continue;
+          if (!seedGroups.has(key)) seedGroups.set(key, []);
+          seedGroups.get(key).push({ id, winner });
+        }
+        for (const [key, group] of seedGroups.entries()) {
+          if (group.length < 2) continue;
+          if (!group.some((g) => String(g.id).startsWith('seed-'))) continue;
+          group.sort((a, b) => a.winner.date.localeCompare(b.winner.date));
+          const keep = group[0];
+          const tombstoneAt = [
+            new Date().toISOString(),
+            keep.winner.item.updatedAt || ''
+          ].sort().pop();
+          for (const dup of group.slice(1)) {
+            const text =
+              (dup.winner.item.meaning || '') +
+              '|' +
+              (dup.winner.item.example || '');
+            if (text !== seedText[key]) continue;
+            winners.delete(dup.id);
+            if (!deleted[dup.id] || tombstoneAt > deleted[dup.id]) {
+              deleted[dup.id] = tombstoneAt;
+            }
+          }
+        }
+
         // Keep each device's own ordering where possible: local order first,
         // then remote-only words in remote order.
         const data = {};
