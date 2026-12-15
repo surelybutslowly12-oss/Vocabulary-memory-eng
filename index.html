@@ -2515,6 +2515,52 @@
           }
         }
 
+        // Dedupe same-date duplicates: the same word entered on two devices
+        // gets different ids, so id-merge alone keeps both copies. Collapse
+        // same date + same word to the most complete/newest copy and
+        // tombstone the rest so stale devices cannot resurrect them.
+        // The same word on different dates is intentional review: kept.
+        const wordKey = (w) =>
+          String(w || '')
+            .toLowerCase()
+            .replace(/[\u2018\u2019]/g, "'")
+            .replace(/\s+/g, ' ')
+            .trim();
+        const completeness = (item) =>
+          (item.meaning || '').length +
+          (item.example || '').length +
+          (item.pos || '').length;
+        const byDateWord = new Map();
+        for (const [id, winner] of winners.entries()) {
+          const key = winner.date + '|' + wordKey(winner.item.word);
+          if (!byDateWord.has(key)) byDateWord.set(key, []);
+          byDateWord.get(key).push({ id, winner });
+        }
+        for (const group of byDateWord.values()) {
+          if (group.length < 2) continue;
+          group.sort((a, b) => {
+            const scoreDiff =
+              completeness(b.winner.item) - completeness(a.winner.item);
+            if (scoreDiff) return scoreDiff;
+            const atDiff = (b.winner.item.updatedAt || '').localeCompare(
+              a.winner.item.updatedAt || ''
+            );
+            if (atDiff) return atDiff;
+            return a.id.localeCompare(b.id);
+          });
+          const keep = group[0];
+          const tombstoneAt = [
+            new Date().toISOString(),
+            keep.winner.item.updatedAt || ''
+          ].sort().pop();
+          for (const dup of group.slice(1)) {
+            winners.delete(dup.id);
+            if (!deleted[dup.id] || tombstoneAt > deleted[dup.id]) {
+              deleted[dup.id] = tombstoneAt;
+            }
+          }
+        }
+
         // Keep each device's own ordering where possible: local order first,
         // then remote-only words in remote order.
         const data = {};
