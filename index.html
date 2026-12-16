@@ -1140,6 +1140,7 @@
         <button id="practiceScopeDayBtn" class="pill-toggle" type="button">這一天</button>
         <span class="controls-spacer"></span>
         <button id="practiceOrderBtn" class="pill-toggle" type="button" title="切換出題順序">隨機</button>
+        <button id="practiceAutoSpeakBtn" class="pill-toggle active" type="button" title="打字時自動朗讀">自動朗讀</button>
       </div>
 
       <div id="practiceCard" class="practice-card">
@@ -1502,6 +1503,7 @@
       const practiceScopeAllBtn = document.getElementById('practiceScopeAllBtn');
       const practiceScopeDayBtn = document.getElementById('practiceScopeDayBtn');
       const practiceOrderBtn = document.getElementById('practiceOrderBtn');
+      const practiceAutoSpeakBtn = document.getElementById('practiceAutoSpeakBtn');
       const practiceCard = document.getElementById('practiceCard');
       const practiceDoneCard = document.getElementById('practiceDoneCard');
       const practiceEmpty = document.getElementById('practiceEmpty');
@@ -2944,8 +2946,13 @@
         sessionWords: 0,
         sessionReps: 0,
         sessionMistakes: 0,
+        autoSpeak: localStorage.getItem('minimal_vocab_practice_sound_v1') !== 'off',
         stats: loadPracticeStats()
       };
+
+      function autoSpeakPractice(item) {
+        if (practice.autoSpeak && item) speakWord(practiceTarget(item));
+      }
 
       function loadPracticeStats() {
         try {
@@ -3043,6 +3050,7 @@
         practiceScopeDayBtn.textContent = '這一天';
         practiceOrderBtn.textContent = practice.order === 'shuffle' ? '隨機' : '依序';
         practiceOrderBtn.classList.toggle('active', practice.order === 'list');
+        practiceAutoSpeakBtn.classList.toggle('active', practice.autoSpeak);
 
         const hasWords = practice.queue.length > 0;
         practiceCard.style.display = hasWords ? 'block' : 'none';
@@ -3104,6 +3112,7 @@
         practiceHint.textContent = '打對會自動算一次，不用按 Enter';
         updatePracticeDots();
         updatePracticeSession();
+        autoSpeakPractice(item);
         setTimeout(() => practiceInput.focus({ preventScroll: true }), 60);
       }
 
@@ -3185,6 +3194,7 @@
           }, 700);
         } else {
           practiceHint.textContent = `好，再打 ${PRACTICE_REPS - practice.reps} 次`;
+          autoSpeakPractice(item);
           setTimeout(() => {
             practiceInput.value = '';
             practiceInput.className =
@@ -3217,6 +3227,10 @@
       }
 
       function exitPractice() {
+        if ('speechSynthesis' in window) window.speechSynthesis.cancel();
+        if (currentAudio) {
+          try { currentAudio.pause(); } catch (e) {}
+        }
         state.view = 'day';
         render();
       }
@@ -3246,6 +3260,26 @@
       practiceOrderBtn.addEventListener('click', () => {
         practice.order = practice.order === 'shuffle' ? 'list' : 'shuffle';
         startPracticeRound();
+      });
+      practiceAutoSpeakBtn.addEventListener('click', () => {
+        practice.autoSpeak = !practice.autoSpeak;
+        try {
+          localStorage.setItem(
+            'minimal_vocab_practice_sound_v1',
+            practice.autoSpeak ? 'on' : 'off'
+          );
+        } catch (e) {}
+        practiceAutoSpeakBtn.classList.toggle('active', practice.autoSpeak);
+        if (practice.autoSpeak) {
+          const item = currentPracticeItem();
+          if (item) speakWord(practiceTarget(item));
+        } else {
+          if ('speechSynthesis' in window) window.speechSynthesis.cancel();
+          if (currentAudio) {
+            try { currentAudio.pause(); } catch (e) {}
+          }
+        }
+        practiceInput.focus({ preventScroll: true });
       });
 
       practiceSkipBtn.addEventListener('click', () => {
