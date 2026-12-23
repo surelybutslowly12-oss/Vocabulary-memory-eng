@@ -367,6 +367,25 @@
       cursor: pointer;
     }
 
+    .vocab-note {
+      margin-top: 6px;
+      font-size: 13px;
+      color: var(--muted);
+      line-height: 1.55;
+    }
+    .vocab-note .note-label {
+      font-size: 11px;
+      letter-spacing: 0.08em;
+      color: var(--faint);
+      margin-right: 6px;
+    }
+    .vocab-example-zh {
+      margin-top: 3px;
+      padding-left: 10px;
+      font-size: 12.5px;
+      color: var(--faint);
+      line-height: 1.55;
+    }
     .vocab-example {
       margin-top: 8px;
       padding-left: 10px;
@@ -1307,7 +1326,10 @@
         <pre>單字：
 詞性：
 中文意思：
-例句（選填）：</pre>
+語感（選填）：
+語言知識（選填）：
+例句（選填）：
+例句中文意思（選填）：</pre>
       </div>
 
       <div class="field-row">
@@ -1315,7 +1337,7 @@
         <input id="batchDateInput" class="field-input" type="date" />
       </div>
 
-      <textarea id="batchTextarea" class="batch-textarea" placeholder="單字：serendipity&#10;詞性：n.&#10;中文意思：意外發現美好事物的運氣&#10;例句（選填）：Finding this cafe was pure serendipity.&#10;&#10;單字：resilient&#10;詞性：adj.&#10;中文意思：有韌性的、能迅速恢復的&#10;例句（選填）："></textarea>
+      <textarea id="batchTextarea" class="batch-textarea" placeholder="單字：serendipity&#10;詞性：n.&#10;中文意思：意外發現美好事物的運氣&#10;語感（選填）：帶一點幸運、驚喜感&#10;語言知識（選填）：serendipitous 是形容詞&#10;例句（選填）：Finding this cafe was pure serendipity.&#10;例句中文意思（選填）：發現這間咖啡店純屬幸運的意外。&#10;&#10;單字：resilient&#10;詞性：adj.&#10;中文意思：有韌性的、能迅速恢復的&#10;例句（選填）："></textarea>
 
       <div style="display: flex; justify-content: space-between; align-items: center; margin-top: 8px; gap: 8px; flex-wrap: wrap;">
         <div style="display: flex; gap: 6px;">
@@ -1738,13 +1760,16 @@
         speakWithSynthesis(clean);
       }
 
-      function makeItem(word, pos, meaning, example) {
+      function makeItem(word, pos, meaning, example, nuance, knowledge, exampleZh) {
         return {
           id: 'w-' + Date.now() + '-' + Math.random().toString(36).slice(2, 7),
           word: word.trim(),
           pos: pos.trim(),
           meaning: meaning.trim() || '（待補充）',
+          nuance: String(nuance || '').trim(),
+          knowledge: String(knowledge || '').trim(),
           example: example.trim(),
+          exampleZh: String(exampleZh || '').trim(),
           updatedAt: new Date().toISOString()
         };
       }
@@ -1753,7 +1778,10 @@
       // 單字：
       // 詞性：
       // 中文意思：
+      // 語感（選填）：
+      // 語言知識（選填）：
       // 例句（選填）：
+      // 例句中文意思（選填）：
       // Also supports pipe-separated lines as fallback.
       function parseBatchInput(rawText) {
         const lines = rawText.split(/\r?\n/);
@@ -1764,7 +1792,16 @@
         const wordRe = /^(?:單字|word)\s*[：:]\s*(.*)$/i;
         const posRe = /^(?:詞性|pos)\s*[：:]\s*(.*)$/i;
         const meaningRe = /^(?:中文意思|中文|意思|meaning)\s*[：:]\s*(.*)$/i;
+        const nuanceRe = /^(?:語感（選填）|語感\(選填\)|語感|nuance)\s*[：:]\s*(.*)$/i;
+        const knowledgeRe = /^(?:語言知識（選填）|語言知識\(選填\)|語言知識|knowledge)\s*[：:]\s*(.*)$/i;
+        const exampleZhRe = /^(?:例句中文意思（選填）|例句中文意思\(選填\)|例句中文意思|例句中文|exampleZh)\s*[：:]\s*(.*)$/i;
         const exampleRe = /^(?:例句（選填）|例句\(選填\)|例句|example)\s*[：:]\s*(.*)$/i;
+        const blankCurrent = () => ({ word: '', pos: '', meaning: '', nuance: '', knowledge: '', example: '', exampleZh: '' });
+        const pushCurrent = () => {
+          if (current && current.word) {
+            results.push(makeItem(current.word, current.pos, current.meaning, current.example, current.nuance, current.knowledge, current.exampleZh));
+          }
+        };
 
         for (const rawLine of lines) {
           const line = rawLine.trim();
@@ -1773,35 +1810,41 @@
           let m;
           if ((m = line.match(wordRe))) {
             hasKeyFormat = true;
-            if (current && current.word) {
-              results.push(makeItem(current.word, current.pos, current.meaning, current.example));
-            }
-            current = { word: m[1].trim(), pos: '', meaning: '', example: '' };
+            pushCurrent();
+            current = { ...blankCurrent(), word: m[1].trim() };
           } else if ((m = line.match(posRe))) {
             hasKeyFormat = true;
-            if (!current) current = { word: '', pos: '', meaning: '', example: '' };
+            if (!current) current = blankCurrent();
             current.pos = m[1].trim();
           } else if ((m = line.match(meaningRe))) {
             hasKeyFormat = true;
-            if (!current) current = { word: '', pos: '', meaning: '', example: '' };
+            if (!current) current = blankCurrent();
             current.meaning = m[1].trim();
+          } else if ((m = line.match(nuanceRe))) {
+            hasKeyFormat = true;
+            if (!current) current = blankCurrent();
+            current.nuance = m[1].trim();
+          } else if ((m = line.match(knowledgeRe))) {
+            hasKeyFormat = true;
+            if (!current) current = blankCurrent();
+            current.knowledge = m[1].trim();
+          } else if ((m = line.match(exampleZhRe))) {
+            hasKeyFormat = true;
+            if (!current) current = blankCurrent();
+            current.exampleZh = m[1].trim();
           } else if ((m = line.match(exampleRe))) {
             hasKeyFormat = true;
-            if (!current) current = { word: '', pos: '', meaning: '', example: '' };
+            if (!current) current = blankCurrent();
             current.example = m[1].trim();
           } else if (hasKeyFormat && current) {
             // Continuation line if user wrote a multi-line example or meaning
-            if (current.example) {
-              current.example += ' ' + line;
-            } else if (current.meaning) {
-              current.meaning += ' ' + line;
-            }
+            const lastField = ['exampleZh', 'example', 'knowledge', 'nuance', 'meaning']
+              .find((f) => current[f]);
+            if (lastField) current[lastField] += ' ' + line;
           }
         }
 
-        if (current && current.word) {
-          results.push(makeItem(current.word, current.pos, current.meaning, current.example));
-        }
+        pushCurrent();
 
         if (hasKeyFormat) {
           return results;
@@ -1840,9 +1883,12 @@
               `詞性：${item.pos || '—'}`,
               `中文意思：${item.meaning}`
             ];
+            if (item.nuance) lines.push(`語感：${item.nuance}`);
+            if (item.knowledge) lines.push(`語言知識：${item.knowledge}`);
             if (item.example) {
               lines.push(`例句：${item.example}`);
             }
+            if (item.exampleZh) lines.push(`例句中文意思：${item.exampleZh}`);
             return lines.join('\n');
           });
           return `[ ${dateStr} · 共 ${items.length} 字 ]\n\n` + blocks.join('\n\n');
@@ -1853,9 +1899,12 @@
           items.forEach((item, idx) => {
             const posText = item.pos ? ` \`${item.pos}\`` : '';
             lines.push(`${idx + 1}. **${item.word}**${posText} — ${item.meaning}`);
+            if (item.nuance) lines.push(`   語感：${item.nuance}`);
+            if (item.knowledge) lines.push(`   語言知識：${item.knowledge}`);
             if (item.example) {
               lines.push(`   > ${item.example}`);
             }
+            if (item.exampleZh) lines.push(`   > ${item.exampleZh}`);
           });
           return lines.join('\n');
         }
@@ -1866,9 +1915,12 @@
           const posText = item.pos ? ` (${item.pos})` : '';
           lines.push(`${idx + 1}. ${item.word}${posText}`);
           lines.push(`   ${item.meaning}`);
+          if (item.nuance) lines.push(`   語感：${item.nuance}`);
+          if (item.knowledge) lines.push(`   語言知識：${item.knowledge}`);
           if (item.example) {
             lines.push(`   ex. ${item.example}`);
           }
+          if (item.exampleZh) lines.push(`   ${item.exampleZh}`);
           lines.push('');
         });
         return lines.join('\n').trim();
@@ -1916,7 +1968,10 @@
               (item) =>
                 item.word.toLowerCase().includes(q) ||
                 item.meaning.toLowerCase().includes(q) ||
-                (item.example && item.example.toLowerCase().includes(q))
+                (item.example && item.example.toLowerCase().includes(q)) ||
+                (item.nuance && item.nuance.toLowerCase().includes(q)) ||
+                (item.knowledge && item.knowledge.toLowerCase().includes(q)) ||
+                (item.exampleZh && item.exampleZh.toLowerCase().includes(q))
             )
           : allItems;
 
@@ -1978,7 +2033,10 @@
                 </div>
                 <div class="vocab-body">
                   <div class="${meaningClass}" data-role="meaning">${escapeHtml(item.meaning)}</div>
+                  ${item.nuance ? `<div class="vocab-note"><span class="note-label">語感</span>${escapeHtml(item.nuance)}</div>` : ''}
+                  ${item.knowledge ? `<div class="vocab-note"><span class="note-label">語言知識</span>${escapeHtml(item.knowledge)}</div>` : ''}
                   ${item.example ? `<div class="vocab-example">${escapeHtml(item.example)}</div>` : ''}
+                  ${item.exampleZh ? `<div class="vocab-example-zh">${escapeHtml(item.exampleZh)}</div>` : ''}
                 </div>
               </div>
             `;
@@ -2058,7 +2116,10 @@
                 `詞性：${item.pos || '—'}`,
                 `中文意思：${item.meaning}`
               ];
+              if (item.nuance) lines.push(`語感：${item.nuance}`);
+              if (item.knowledge) lines.push(`語言知識：${item.knowledge}`);
               if (item.example) lines.push(`例句：${item.example}`);
+              if (item.exampleZh) lines.push(`例句中文意思：${item.exampleZh}`);
               copyText(lines.join('\n'));
             }
           } else if (action === 'delete') {
@@ -2278,7 +2339,7 @@
       batchTextarea.addEventListener('input', updateBatchPreview);
 
       insertTplBtn.addEventListener('click', () => {
-        const tpl = '單字：\n詞性：\n中文意思：\n例句（選填）：';
+        const tpl = '單字：\n詞性：\n中文意思：\n語感（選填）：\n語言知識（選填）：\n例句（選填）：\n例句中文意思（選填）：';
         const cur = batchTextarea.value.trim();
         batchTextarea.value = cur ? `${cur}\n\n${tpl}` : tpl;
         updateBatchPreview();
@@ -2287,7 +2348,7 @@
 
       fillSampleBtn.addEventListener('click', () => {
         batchTextarea.value =
-          '單字：lucid\n詞性：adj.\n中文意思：清晰易懂的\n例句（選填）：She gave a lucid explanation.\n\n' +
+          '單字：lucid\n詞性：adj.\n中文意思：清晰易懂的\n語感（選填）：正式、書面\n語言知識（選填）：lucidly 是副詞\n例句（選填）：She gave a lucid explanation.\n例句中文意思（選填）：她給了清晰易懂的說明。\n\n' +
           '單字：mitigate\n詞性：v.\n中文意思：減輕、緩和\n例句（選填）：Measures to mitigate the risk.\n\n' +
           '單字：nuance\n詞性：n.\n中文意思：細微差別\n例句（選填）：';
         updateBatchPreview();
@@ -2487,7 +2548,10 @@
           word: String(raw.word).trim(),
           pos: String(raw.pos || ''),
           meaning: String(raw.meaning || ''),
-          example: String(raw.example || '')
+          nuance: String(raw.nuance || ''),
+          knowledge: String(raw.knowledge || ''),
+          example: String(raw.example || ''),
+          exampleZh: String(raw.exampleZh || '')
         };
         if (raw.updatedAt) item.updatedAt = String(raw.updatedAt);
         return item;
@@ -2615,7 +2679,10 @@
             .trim();
         const completeness = (item) =>
           (item.meaning || '').length +
+          (item.nuance || '').length +
+          (item.knowledge || '').length +
           (item.example || '').length +
+          (item.exampleZh || '').length +
           (item.pos || '').length;
         const byDateWord = new Map();
         for (const [id, winner] of winners.entries()) {
@@ -3163,9 +3230,17 @@
           (isSentence ? `${item.word}　` : '') +
           (item.meaning || '') +
           (doneCount > 0 ? `　·　已練 ${doneCount} 輪` : '');
-        practiceExample.style.display =
-          !isSentence && item.example ? 'block' : 'none';
-        practiceExample.textContent = item.example || '';
+        const practiceNote = isSentence
+          ? (item.exampleZh || '')
+          : [
+              item.nuance ? `語感：${item.nuance}` : '',
+              item.knowledge ? `語言知識：${item.knowledge}` : '',
+              item.example || '',
+              item.exampleZh || ''
+            ].filter(Boolean).join('\n');
+        practiceExample.style.display = practiceNote ? 'block' : 'none';
+        practiceExample.style.whiteSpace = 'pre-line';
+        practiceExample.textContent = practiceNote;
         practiceInput.classList.toggle('sentence', isSentence);
         practiceInput.placeholder = isSentence
           ? '把上面的句子打一次'
